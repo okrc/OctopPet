@@ -74,12 +74,16 @@ vi.mock("../lib/octopHttp", async (importOriginal) => {
     listAgents: mocks.listAgents,
     createThread: mocks.createThread,
     getHistory: mocks.getHistory,
-    login: mocks.login,
     listResolvedModels: mocks.listResolvedModels,
     listConnectors: mocks.listConnectors,
     uploadAttachment: mocks.uploadAttachment,
   };
 });
+
+vi.mock("../lib/loginFlow", () => ({
+  loginWithCaptcha: mocks.login,
+  LoginNeedsInteractionError: class extends Error {},
+}));
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -196,8 +200,8 @@ describe("ChatWindow", () => {
       key === "password" ? "secret-password" : null,
     );
     mocks.login.mockResolvedValue({
-      access_token: "token-from-password",
-      expires_in: 3600,
+      accessToken: "token-from-password",
+      viaBrowser: false,
     });
 
     render(<ChatWindow />);
@@ -209,6 +213,7 @@ describe("ChatWindow", () => {
       "https://octop.example",
       "juba",
       "secret-password",
+      { interactive: false },
     );
     expect(mocks.setSecret).toHaveBeenCalledWith(
       "access_token",
@@ -377,7 +382,7 @@ describe("ChatWindow", () => {
     mocks.listAgents
       .mockRejectedValueOnce(new OctopHttpError(401, "expired"))
       .mockResolvedValueOnce([{ id: "a1", name: "助手一", state: "online" }]);
-    mocks.login.mockResolvedValue({ access_token: "fresh", expires_in: 3600 });
+    mocks.login.mockResolvedValue({ accessToken: "fresh", viaBrowser: false });
 
     render(<ChatWindow />);
 
@@ -388,6 +393,7 @@ describe("ChatWindow", () => {
       "https://octop.example",
       "juba",
       "secret",
+      { interactive: false },
     );
     expect(mocks.deleteSecret).toHaveBeenCalledWith("access_token");
     expect(mocks.setSecret).toHaveBeenCalledWith("access_token", "fresh");

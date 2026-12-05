@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-06
+
+### Fixed
+
+- 服务器启用登录验证码（Turnstile / hCaptcha / reCAPTCHA v2·v3 / GeeTest v4 / 腾讯验证码）时无法登录：
+  `POST /api/auth/login` 会以 `CAPTCHA_REQUIRED` 拒绝缺少 `captcha_token` 的请求，而插件只发送用户名与密码
+- 登录前先探测 `GET /api/auth/captcha`，按服务器实际启用的 provider 决定登录方式
+- 强验证码下改为在服务器自己的 `/login` 页面完成登录，再把 JWT 取回插件；验证码控件始终运行在发证方登记的域名上，
+  因此不需要站长为 `tauri.localhost` 额外加白名单
+- 后台静默续期（401 重试、启动自恢复）不会自行弹窗，改由设置窗口引导手动登录
+
+### Added
+
+- `.github/workflows/release-windows.yml`：只出 Windows x64 的 `.msi` / `-setup.exe`
+
 ## [0.2.0] - 2026-09-03
 
 ### Fixed

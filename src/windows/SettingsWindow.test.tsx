@@ -51,8 +51,9 @@ vi.mock("../lib/tauriWindowApi", () => ({
   setCurrentWindowSize: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("../lib/octopHttp", () => ({
-  login: mocks.login,
+vi.mock("../lib/loginFlow", () => ({
+  loginWithCaptcha: mocks.login,
+  LoginNeedsInteractionError: class extends Error {},
 }));
 
 const originalPlatform = navigator.platform;
@@ -88,8 +89,8 @@ describe("SettingsWindow", () => {
     mocks.listenWindowShown.mockResolvedValue(vi.fn());
     mocks.applyWindowDeactivatePolicy.mockResolvedValue(undefined);
     mocks.login.mockResolvedValue({
-      access_token: "hidden-access-token",
-      expires_in: 3600,
+      accessToken: "hidden-access-token",
+      viaBrowser: false,
     });
   });
 

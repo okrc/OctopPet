@@ -12,7 +12,7 @@ import {
   normalizeBaseUrl,
 } from "../lib/configLogic";
 import { version as appVersion } from "../../package.json";
-import { login } from "../lib/octopHttp";
+import { loginWithCaptcha } from "../lib/loginFlow";
 import { tauriApi } from "../lib/tauriApi";
 import { hideCurrentWindow } from "../lib/tauriWindowApi";
 import type { AppConfig, MascotId } from "../lib/types";
@@ -206,12 +206,12 @@ export default function SettingsWindow() {
         patch.keepWindowsVisible ?? DEFAULT_APP_CONFIG.keepWindowsVisible,
       );
       try {
-        const { access_token } = await login(
+        const { accessToken } = await loginWithCaptcha(
           normalizedBaseUrl,
           username,
           password,
         );
-        await tauriApi.setSecret("access_token", access_token);
+        await tauriApi.setSecret("access_token", accessToken);
         await tauriApi.emitAuthUpdated();
         await hideCurrentWindow();
       } catch (loginError) {
@@ -236,13 +236,13 @@ export default function SettingsWindow() {
     setNotice(null);
     try {
       const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
-      const { access_token } = await login(
+      const { accessToken } = await loginWithCaptcha(
         normalizedBaseUrl,
         username,
         password,
       );
       const patch = await persistCredentials(normalizedBaseUrl);
-      await tauriApi.setSecret("access_token", access_token);
+      await tauriApi.setSecret("access_token", accessToken);
       if (config) setConfig({ ...config, ...patch });
       setBaseUrl(normalizedBaseUrl);
       await tauriApi.emitAuthUpdated();

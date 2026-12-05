@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
   login,
+  fetchLoginCaptcha,
+  captchaNeedsToken,
+  isCaptchaError,
   listAgents,
   createThread,
   extractTextContent,
@@ -43,6 +46,85 @@ describe("octopHttp", () => {
       "https://h.example/api/auth/login",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it("login forwards captcha_token when given one", async () => {
+    mockFetch().mockResolvedValue(
+      jsonResponse({ access_token: "tok", expires_in: 3600 }),
+    );
+    await login("https://h.example", "u", "p", "cf-token");
+    const body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls[0][1]?.body ?? "{}"),
+    );
+    expect(body).toEqual({
+      username: "u",
+      password: "p",
+      captcha_token: "cf-token",
+    });
+  });
+
+  it("fetchLoginCaptcha reads provider and site_key", async () => {
+    mockFetch().mockResolvedValue(
+      jsonResponse({ provider: "turnstile", site_key: "0xsite" }),
+    );
+    await expect(fetchLoginCaptcha("https://h.example")).resolves.toEqual({
+      provider: "turnstile",
+      siteKey: "0xsite",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://h.example/api/auth/captcha",
+      expect.objectContaining({ headers: expect.any(Headers) }),
+    );
+  });
+
+  it("fetchLoginCaptcha defaults to slider without a site_key", async () => {
+    mockFetch().mockResolvedValue(jsonResponse({ provider: "slider" }));
+    await expect(fetchLoginCaptcha("https://h.example")).resolves.toEqual({
+      provider: "slider",
+      siteKey: undefined,
+    });
+  });
+
+  it("captchaNeedsToken is true for every strong provider only", () => {
+    expect(captchaNeedsToken(null)).toBe(false);
+    expect(captchaNeedsToken({ provider: "slider" })).toBe(false);
+    for (const provider of [
+      "turnstile",
+      "hcaptcha",
+      "recaptcha-v3",
+      "geetest-v4",
+      "tencent",
+    ]) {
+      expect(captchaNeedsToken({ provider })).toBe(true);
+    }
+  });
+
+  it("isCaptchaError distinguishes captcha rejections from bad passwords", () => {
+    expect(
+      isCaptchaError(
+        new OctopHttpError(
+          400,
+          '{"error":{"code":"CAPTCHA_REQUIRED","message":"x"}}',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isCaptchaError(
+        new OctopHttpError(
+          400,
+          '{"error":{"code":"CAPTCHA_FAILED","message":"x"}}',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isCaptchaError(
+        new OctopHttpError(
+          401,
+          '{"error":{"code":"AUTH_FAILED","message":"x"}}',
+        ),
+      ),
+    ).toBe(false);
+    expect(isCaptchaError(new Error("boom"))).toBe(false);
   });
 
   it("maps Load failed into a clearer network error", async () => {

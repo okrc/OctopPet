@@ -1,4 +1,5 @@
 pub mod config_cmd;
+pub mod login_cmd;
 pub mod secrets_cmd;
 pub mod tray;
 pub mod window_cmd;
@@ -12,11 +13,21 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == "login" {
+                    // Abort the pending command instead of leaving it to time out.
+                    login_cmd::cancel_pending("登录窗口已关闭");
+                    return;
+                }
                 if window_cmd::should_hide_on_close(window.label()) {
                     api.prevent_close();
                     if let Err(error) = window.hide() {
                         eprintln!("failed to hide {} window: {error}", window.label());
                     }
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
+                if window.label() == "login" {
+                    login_cmd::cancel_pending("登录窗口已关闭");
                 }
             }
             tauri::WindowEvent::Focused(focused) => {
@@ -48,6 +59,7 @@ pub fn run() {
             secrets_cmd::get_secret,
             secrets_cmd::set_secret,
             secrets_cmd::delete_secret,
+            login_cmd::login_via_browser,
             window_cmd::open_home,
             window_cmd::show_chat_near_pet,
             window_cmd::hide_chat,

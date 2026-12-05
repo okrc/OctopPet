@@ -12,6 +12,9 @@ export const tauriApi = {
   setSecret: (key: string, value: string) =>
     invoke<void>("set_secret", { key, value }),
   deleteSecret: (key: string) => invoke<void>("delete_secret", { key }),
+  /** Finish sign-in on the server's own `/login` page (captcha providers). */
+  loginViaBrowser: (baseUrl: string) =>
+    invoke<string>("login_via_browser", { baseUrl }),
   openHome: (baseUrl: string) => invoke<void>("open_home", { baseUrl }),
   showChatNearPet: () => invoke<void>("show_chat_near_pet"),
   hideChat: () => invoke<void>("hide_chat"),

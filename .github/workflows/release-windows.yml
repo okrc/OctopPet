@@ -1,0 +1,150 @@
+# Build a Windows x64 MSI/NSIS installer and attach it to a GitHub Release.
+#
+# Trigger: push a tag, e.g.  git tag v0.2.1 && git push origin v0.2.1
+# Manual:  Actions → Release (Windows x64) → Run workflow
+#
+# Kept separate from upstream release.yml so a Windows-only artifact can be
+# produced without waiting on the macOS legs.
+
+name: Release (Windows x64)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.1). Must match src-tauri/tauri.conf.json version."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-win-${{ github.ref_name || github.event.inputs.tag }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Verify tag matches app version
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          APP_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          TAG_VERSION="${RELEASE_TAG#v}"
+          if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) != app version ($APP_VERSION)"
+            exit 1
+          fi
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Ship bar (lint + typecheck + test)
+        run: make check
+
+  build-windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Extract changelog
+        id: notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          NOTES=$(node scripts/extract-changelog.mjs "$VERSION")
+          {
+            echo 'body<<EOF'
+            echo "$NOTES"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build Windows x64 bundles
+        run: npm run tauri build -- --target x86_64-pc-windows-msvc --bundles msi,nsis
+        env:
+          # Unsigned by default. Wire these secrets if you need SmartScreen-clean installers.
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          find src-tauri/target/x86_64-pc-windows-msvc/release/bundle -type f \
+            \( -name '*.msi' -o -name '*setup*.exe' \) -exec cp {} artifacts/ \;
+          ls -lh artifacts
+
+      - name: Upload installers to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          name: OctopPet ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          body: |
+            ## OctopPet ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+
+            ${{ steps.notes.outputs.body }}
+
+            | 产物 | 说明 |
+            | --- | --- |
+            | `OctopPet_*_x64_en-US.msi` | Windows x64 安装包（推荐） |
+            | `OctopPet_*_x64-setup.exe` | Windows x64 NSIS 安装包 |
+
+            CI 产物未签名，首次安装 SmartScreen 会提示「更多信息 → 仍要运行」。
+          files: artifacts/*
+          draft: false
+          prerelease: false

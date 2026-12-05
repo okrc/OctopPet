@@ -118,15 +118,71 @@ async function api<T>(
   return (await res.json()) as T;
 }
 
+/** Login captcha provider as advertised by `GET /api/auth/captcha`. */
+export type LoginCaptcha = {
+  provider: string;
+  siteKey?: string;
+};
+
+/**
+ * Which captcha the server wants before a password login is accepted.
+ *
+ * `slider` (the default) is a pseudo-provider: ``requires_token`` is false
+ * server-side, so no token is needed. Every other slug is a "strong" provider
+ * and `POST /api/auth/login` rejects the request with ``CAPTCHA_REQUIRED``
+ * unless a ``captcha_token`` is attached.
+ */
+export async function fetchLoginCaptcha(
+  baseUrl: string,
+): Promise<LoginCaptcha> {
+  const res = await api<{ provider?: unknown; site_key?: unknown }>(
+    baseUrl,
+    "/auth/captcha",
+  );
+  return {
+    provider: String(res?.provider ?? "slider"),
+    siteKey:
+      typeof res?.site_key === "string" && res.site_key
+        ? res.site_key
+        : undefined,
+  };
+}
+
+/** True when the provider needs a token the caller has to obtain first. */
+export function captchaNeedsToken(captcha: LoginCaptcha | null): boolean {
+  if (!captcha) return false;
+  return captcha.provider !== "slider" && captcha.provider.trim().length > 0;
+}
+
 export async function login(
   baseUrl: string,
   username: string,
   password: string,
+  captchaToken?: string,
 ): Promise<{ access_token: string; expires_in: number }> {
+  const body: { username: string; password: string; captcha_token?: string } = {
+    username,
+    password,
+  };
+  if (captchaToken) body.captcha_token = captchaToken;
   return api(baseUrl, "/auth/login", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   });
+}
+
+/**
+ * Whether a failed login is the server asking for a captcha, rather than a
+ * rejected password.
+ *
+ * Octop wraps every error as ``{"error": {"code": ..., "message": ...}}``
+ * (see ``OctopError.to_envelope``); the two codes are distinct so the caller can
+ * tell "get a token and retry" from "wrong password".
+ */
+export function isCaptchaError(error: unknown): boolean {
+  if (!(error instanceof OctopHttpError)) return false;
+  const body = error.body || "";
+  return /CAPTCHA_REQUIRED|CAPTCHA_FAILED/.test(body);
 }
 
 export async function listAgents(

@@ -37,10 +37,10 @@ import {
   listAgents,
   listConnectors,
   listResolvedModels,
-  login,
   OctopHttpError,
   uploadAttachment,
 } from "../lib/octopHttp";
+import { loginWithCaptcha } from "../lib/loginFlow";
 import type {
   ChatAttachment,
   ConnectorOption,
@@ -153,9 +153,14 @@ export function useChatController() {
           const password = await tauriApi.getSecret("password");
           if (!config || !password) throw requestError;
 
-          const result = await login(config.baseUrl, config.username, password);
-          await tauriApi.setSecret("access_token", result.access_token);
-          freshToken = result.access_token;
+          const result = await loginWithCaptcha(
+            config.baseUrl,
+            config.username,
+            password,
+            { interactive: false },
+          );
+          await tauriApi.setSecret("access_token", result.accessToken);
+          freshToken = result.accessToken;
           tokenRef.current = freshToken;
         } catch (loginError) {
           await requireSettings();
@@ -349,9 +354,15 @@ export function useChatController() {
           return;
         }
         try {
-          const result = await login(config.baseUrl, config.username, password);
-          await tauriApi.setSecret("access_token", result.access_token);
-          token = result.access_token;
+          const result = await loginWithCaptcha(
+            config.baseUrl,
+            config.username,
+            password,
+            // Never pop a login window on launch; the settings window owns that.
+            { interactive: false },
+          );
+          await tauriApi.setSecret("access_token", result.accessToken);
+          token = result.accessToken;
         } catch {
           setNeedsSettings(true);
           setConnection("disconnected");
